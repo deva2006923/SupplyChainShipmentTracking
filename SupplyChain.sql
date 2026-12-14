@@ -48,7 +48,9 @@ CREATE TABLE Carrier (
     carrier_id INT IDENTITY(1,1) PRIMARY KEY,
     carrier_name VARCHAR(100) NOT NULL,
     contact_number VARCHAR(20),
-    email VARCHAR(150) UNIQUE
+    email VARCHAR(150) UNIQUE,
+    fragile_certified BIT NOT NULL
+        CONSTRAINT DF_Carrier_FragileCertified DEFAULT 0
 );
 GO
 
@@ -182,13 +184,13 @@ GO
 -- 3.2 Carrier (5 records)
 
 INSERT INTO Carrier
-(carrier_name, contact_number, email)
+(carrier_name, contact_number, email, fragile_certified)
 VALUES
-('BlueDart', '9000000001', 'blue@carrier.com'),
-('DTDC', '9000000002', 'dtdc@carrier.com'),
-('Delhivery', '9000000003', 'delhivery@carrier.com'),
-('Professional Couriers', '9000000004', 'pc@carrier.com'),
-('India Post', '9000000005', 'post@carrier.com');
+('BlueDart', '9000000001', 'blue@carrier.com', 1),
+('DTDC', '9000000002', 'dtdc@carrier.com', 0),
+('Delhivery', '9000000003', 'delhivery@carrier.com', 0),
+('Professional Couriers', '9000000004', 'pc@carrier.com', 0),
+('India Post', '9000000005', 'post@carrier.com', 0);
 GO
 
 -- 3.3 Hub (5 records)
