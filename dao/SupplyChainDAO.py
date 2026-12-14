@@ -1,3 +1,4 @@
+
 from entity.Customer import Customer
 from entity.CustomerOrder import CustomerOrder
 from entity.Carrier import Carrier
@@ -6,6 +7,7 @@ from entity.ScanEvent import ScanEvent
 from entity.ExceptionCase import ExceptionCase
 
 from util.DBConnUtil import DBConnUtil
+from exception.BusinessRuleException import BusinessRuleException
 
 
 class SupplyChainDAO:
@@ -16,7 +18,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 INSERT INTO Customer
@@ -32,14 +33,12 @@ class SupplyChainDAO:
 
             customer_id = cursor.fetchone()[0]
             connection.commit()
-
             customer.set_customer_id(customer_id)
             return customer
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -49,7 +48,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 INSERT INTO CustomerOrder
@@ -65,14 +63,12 @@ class SupplyChainDAO:
 
             order_id = cursor.fetchone()[0]
             connection.commit()
-
             order.set_order_id(order_id)
             return order
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -82,7 +78,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 INSERT INTO Carrier
@@ -98,14 +93,12 @@ class SupplyChainDAO:
 
             carrier_id = cursor.fetchone()[0]
             connection.commit()
-
             carrier.set_carrier_id(carrier_id)
             return carrier
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -115,7 +108,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 SELECT carrier_id, fragile_certified
@@ -124,7 +116,6 @@ class SupplyChainDAO:
                 """,
                 carrier_id
             )
-
             return cursor.fetchone()
 
         finally:
@@ -136,12 +127,10 @@ class SupplyChainDAO:
             return []
 
         placeholders = ",".join("?" for _ in order_ids)
-
         connection = DBConnUtil.get_sql_connection()
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 f"""
                 SELECT order_id, weight, is_fragile
@@ -150,7 +139,6 @@ class SupplyChainDAO:
                 """,
                 tuple(order_ids)
             )
-
             return cursor.fetchall()
 
         finally:
@@ -171,7 +159,6 @@ class SupplyChainDAO:
                 """,
                 shipment.get_carrier_id()
             )
-
             carrier = cursor.fetchone()
 
             if carrier is None:
@@ -187,7 +174,6 @@ class SupplyChainDAO:
                 """,
                 tuple(order_ids)
             )
-
             orders = cursor.fetchall()
 
             if len(orders) != len(set(order_ids)):
@@ -242,14 +228,12 @@ class SupplyChainDAO:
                 )
 
             connection.commit()
-
             shipment.set_shipment_id(shipment_id)
             return shipment
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -259,7 +243,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 SELECT shipment_id, shipment_status,
@@ -269,7 +252,6 @@ class SupplyChainDAO:
                 """,
                 shipment_id
             )
-
             return cursor.fetchone()
 
         finally:
@@ -282,6 +264,31 @@ class SupplyChainDAO:
         try:
             cursor = connection.cursor()
 
+            # Update only if the shipment is not already Delivered.
+            # This check and the scan insertion share one transaction.
+            cursor.execute(
+                """
+                UPDATE Shipment
+                SET shipment_status = ?,
+                    delivered_at =
+                        CASE WHEN ? = 'Delivered'
+                             THEN ? ELSE delivered_at END
+                WHERE shipment_id = ?
+                  AND shipment_status <> 'Delivered'
+                """,
+                scan_event.scan_status,
+                scan_event.scan_status,
+                scan_event.scan_time,
+                scan_event.shipment_id
+            )
+
+            if cursor.rowcount == 0:
+                raise BusinessRuleException(
+                    "Delivered shipments cannot be modified "
+                    "or receive new scan events."
+                )
+
+            # Insert the scan only after the shipment update succeeds.
             cursor.execute(
                 """
                 INSERT INTO ScanEvent
@@ -297,30 +304,13 @@ class SupplyChainDAO:
 
             scan_id = cursor.fetchone()[0]
 
-            cursor.execute(
-                """
-                UPDATE Shipment
-                SET shipment_status = ?,
-                    delivered_at =
-                        CASE WHEN ? = 'Delivered'
-                             THEN ? ELSE delivered_at END
-                WHERE shipment_id = ?
-                """,
-                scan_event.scan_status,
-                scan_event.scan_status,
-                scan_event.scan_time,
-                scan_event.shipment_id
-            )
-
             connection.commit()
-
             scan_event.scan_event_id = scan_id
             return scan_event
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -330,13 +320,12 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 UPDATE Shipment
                 SET shipment_status = ?
                 WHERE shipment_id = ?
-                AND shipment_status <> 'Delivered'
+                  AND shipment_status <> 'Delivered'
                 """,
                 status,
                 shipment_id
@@ -344,13 +333,11 @@ class SupplyChainDAO:
 
             updated = cursor.rowcount > 0
             connection.commit()
-
             return updated
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -360,7 +347,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 INSERT INTO ExceptionCase
@@ -383,14 +369,12 @@ class SupplyChainDAO:
 
             exception_id = cursor.fetchone()[0]
             connection.commit()
-
             exception_case.set_exception_id(exception_id)
             return exception_case
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -400,26 +384,23 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 UPDATE ExceptionCase
                 SET resolved_at = SYSDATETIME()
                 WHERE exception_id = ?
-                AND resolved_at IS NULL
+                  AND resolved_at IS NULL
                 """,
                 exception_id
             )
 
             updated = cursor.rowcount > 0
             connection.commit()
-
             return updated
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()
 
@@ -429,7 +410,6 @@ class SupplyChainDAO:
 
         try:
             cursor = connection.cursor()
-
             cursor.execute(
                 """
                 INSERT INTO ExceptionCase
@@ -461,12 +441,10 @@ class SupplyChainDAO:
 
             inserted_count = cursor.rowcount
             connection.commit()
-
             return inserted_count
 
         except Exception:
             connection.rollback()
             raise
-
         finally:
             connection.close()

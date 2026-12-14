@@ -132,8 +132,6 @@ class TestTrackingExceptionIntegration(unittest.TestCase):
             "Delivered"
         ]
 
-        # Prevent the overdue checker from changing unrelated
-        # existing sample shipments during this integration test.
         with patch.object(
             SupplyChainDAO,
             "open_overdue_exceptions",
@@ -156,7 +154,6 @@ class TestTrackingExceptionIntegration(unittest.TestCase):
         self.assertEqual(shipment.shipment_status, "Delivered")
         self.assertIsNotNone(shipment.delivered_at)
 
-        # BR4: delivered shipments cannot be modified.
         with self.assertRaises(BusinessRuleException):
             service.update_shipment_status(
                 self.shipment_id,
@@ -166,6 +163,77 @@ class TestTrackingExceptionIntegration(unittest.TestCase):
         print("\nTracking sequence test passed.")
         print("Shipment ID:", self.shipment_id)
         print("Final status:", shipment.shipment_status)
+
+    def test_dao_rejects_scan_for_delivered_shipment(self):
+        # Directly mark the shipment as Delivered.
+        updated = SupplyChainDAO.update_shipment_status(
+            self.shipment_id,
+            "Delivered"
+        )
+
+        self.assertTrue(updated)
+
+        connection = DBConnUtil.get_sql_connection()
+
+        try:
+            cursor = connection.cursor()
+
+            cursor.execute(
+                """
+                SELECT COUNT(*)
+                FROM ScanEvent
+                WHERE shipment_id = ?
+                """,
+                self.shipment_id
+            )
+
+            initial_count = cursor.fetchone()[0]
+
+        finally:
+            connection.close()
+
+        # Attempt to insert a scan directly through the DAO.
+        scan = ScanEvent(
+            None,
+            self.shipment_id,
+            1,
+            datetime.now(),
+            "InTransit"
+        )
+
+        with self.assertRaises(BusinessRuleException):
+            SupplyChainDAO.record_scan(scan)
+
+        # Confirm that no scan was inserted.
+        connection = DBConnUtil.get_sql_connection()
+
+        try:
+            cursor = connection.cursor()
+
+            cursor.execute(
+                """
+                SELECT COUNT(*)
+                FROM ScanEvent
+                WHERE shipment_id = ?
+                """,
+                self.shipment_id
+            )
+
+            final_count = cursor.fetchone()[0]
+
+        finally:
+            connection.close()
+
+        self.assertEqual(initial_count, final_count)
+
+        # Confirm that the shipment remains Delivered.
+        shipment = SupplyChainDAO.get_shipment(self.shipment_id)
+
+        self.assertEqual(shipment.shipment_status, "Delivered")
+
+        print("\nDirect DAO delivered protection test passed.")
+        print("New scan insertion rejected.")
+        print("Shipment status remains Delivered.")
 
     def test_exception_open_and_resolve(self):
         service = ExceptionService()

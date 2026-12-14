@@ -121,6 +121,8 @@ class TestServiceImplementations(unittest.TestCase):
         with self.assertRaises(BusinessRuleException):
             ShipmentService().create_shipment(shipment, [1])
 
+    # BR1: Valid scan sequence
+
     @patch("service.ServiceImplementations.MongoLogDAO.log_activity")
     @patch("service.ServiceImplementations.SupplyChainDAO.record_scan")
     @patch("service.ServiceImplementations.SupplyChainDAO.get_shipment")
@@ -142,22 +144,78 @@ class TestServiceImplementations(unittest.TestCase):
 
         self.assertIs(result, scan)
         mock_record.assert_called_once()
+        self.assertEqual(scan.scan_status, "InTransit")
 
+    # BR1: Invalid transitions must not be saved
+
+    @patch("service.ServiceImplementations.SupplyChainDAO.record_scan")
     @patch("service.ServiceImplementations.SupplyChainDAO.get_shipment")
     @patch("service.ServiceImplementations.SupplyChainDAO.open_overdue_exceptions")
-    def test_invalid_scan_sequence(
-        self, mock_overdue, mock_get
+    def test_invalid_scan_transitions_are_not_saved(
+        self, mock_overdue, mock_get, mock_record
     ):
-        mock_get.return_value = SimpleNamespace(
-            shipment_status="Created"
+        invalid_transitions = [
+            ("Created", "Delivered"),          # Skipping statuses
+            ("InTransit", "InTransit"),         # Repeated status
+            ("OutForDelivery", "InTransit"),    # Backward status
+            ("OutForDelivery", "Created"),      # Backward to first status
+            ("Created", "OutForDelivery")       # Skipping InTransit
+        ]
+
+        service = ScanEventService()
+
+        for current_status, new_status in invalid_transitions:
+            with self.subTest(
+                current=current_status,
+                new=new_status
+            ):
+                mock_get.return_value = SimpleNamespace(
+                    shipment_status=current_status
+                )
+
+                scan = ScanEvent(
+                    None, 1, 1, datetime.now(), new_status
+                )
+
+                with self.assertRaises(BusinessRuleException):
+                    service.record_scan(scan)
+
+                mock_record.assert_not_called()
+
+    # BR1: Status aliases
+
+    def test_status_alias_normalization(self):
+        self.assertEqual(
+            ScanEventService.normalize_status("Picked Up"),
+            "InTransit"
         )
 
-        scan = ScanEvent(
-            None, 1, 1, datetime.now(), "Delivered"
+        self.assertEqual(
+            ScanEventService.normalize_status("In Transit"),
+            "InTransit"
         )
 
-        with self.assertRaises(BusinessRuleException):
-            ScanEventService().record_scan(scan)
+        self.assertEqual(
+            ScanEventService.normalize_status("Out For Delivery"),
+            "OutForDelivery"
+        )
+
+    def test_status_aliases_follow_valid_sequence(self):
+        self.assertEqual(
+            ScanEventService.validate_transition(
+                "Created", "Picked Up"
+            ),
+            "InTransit"
+        )
+
+        self.assertEqual(
+            ScanEventService.validate_transition(
+                "InTransit", "Out For Delivery"
+            ),
+            "OutForDelivery"
+        )
+
+    # BR1: Delivered shipment protection
 
     @patch("service.ServiceImplementations.SupplyChainDAO.get_shipment")
     @patch("service.ServiceImplementations.SupplyChainDAO.open_overdue_exceptions")
@@ -174,6 +232,8 @@ class TestServiceImplementations(unittest.TestCase):
 
         with self.assertRaises(BusinessRuleException):
             ScanEventService().record_scan(scan)
+
+    # Freight service tests
 
     def test_freight_calculation(self):
         freight = FreightService([
@@ -205,6 +265,8 @@ class TestServiceImplementations(unittest.TestCase):
 
         with self.assertRaises(BusinessRuleException):
             freight.calculate_freight_charge(Decimal("2"))
+
+    # Exception service tests
 
     @patch("service.ServiceImplementations.MongoLogDAO.log_activity")
     @patch("service.ServiceImplementations.SupplyChainDAO.open_exception")
