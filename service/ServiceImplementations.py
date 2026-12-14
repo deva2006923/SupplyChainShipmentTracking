@@ -18,6 +18,8 @@ from exception.ExceptionCaseNotFoundException import (
     ExceptionCaseNotFoundException
 )
 
+from util.DBPropertyUtil import DBPropertyUtil
+
 
 class CustomerOrderService(ICustomerOrderService):
     """Handles customer and customer-order operations."""
@@ -102,10 +104,7 @@ class ShipmentService(IShipmentService):
             for order in orders
         )
 
-        if (
-            has_fragile_order
-            and not bool(carrier.fragile_certified)
-        ):
+        if has_fragile_order and not bool(carrier.fragile_certified):
             raise BusinessRuleException(
                 "Fragile orders can only be assigned "
                 "to carriers certified for fragile goods."
@@ -192,7 +191,6 @@ class ScanEventService(IScanEventService):
         return new_status
 
     def record_scan(self, scan_event):
-        # Check for shipments that are overdue by more than 24 hours.
         SupplyChainDAO.open_overdue_exceptions()
 
         shipment = SupplyChainDAO.get_shipment(
@@ -209,8 +207,6 @@ class ScanEventService(IScanEventService):
             scan_event.scan_status
         )
 
-        # Store the normalized status so Shipment and ScanEvent
-        # use the same status vocabulary.
         scan_event.scan_status = new_status
 
         result = SupplyChainDAO.record_scan(scan_event)
@@ -258,11 +254,39 @@ class FreightService(IFreightService):
     """Calculates freight using configurable weight slabs."""
 
     def __init__(self, slabs=None):
-        self.slabs = slabs or []
+        self.slabs = slabs if slabs is not None else []
+
+    @classmethod
+    def from_config(cls):
+        """Load freight slabs from config.ini."""
+
+        try:
+            slab_config = DBPropertyUtil.get_property(
+                "FREIGHT",
+                "slabs"
+            )
+
+            slabs = []
+
+            for item in slab_config.split(","):
+                maximum_weight, charge = item.split(":")
+
+                slabs.append((
+                    Decimal(maximum_weight.strip()),
+                    Decimal(charge.strip())
+                ))
+
+            return cls(slabs)
+
+        except (ValueError, InvalidOperation, KeyError) as error:
+            raise BusinessRuleException(
+                f"Invalid freight configuration: {error}"
+            )
 
     def calculate_freight_charge(self, weight: Decimal) -> Decimal:
         try:
             weight = Decimal(str(weight))
+
         except (InvalidOperation, TypeError, ValueError):
             raise BusinessRuleException(
                 "Invalid shipment weight."
@@ -278,22 +302,37 @@ class FreightService(IFreightService):
                 "Freight slabs have not been configured."
             )
 
-        sorted_slabs = sorted(
-            self.slabs,
-            key=lambda slab: Decimal(str(slab[0]))
-        )
+        try:
+            sorted_slabs = sorted(
+                self.slabs,
+                key=lambda slab: Decimal(str(slab[0]))
+            )
 
-        for maximum_weight, charge in sorted_slabs:
-            maximum_weight = Decimal(str(maximum_weight))
-            charge = Decimal(str(charge))
+            previous_limit = Decimal("0")
 
-            if maximum_weight <= 0 or charge < 0:
-                raise BusinessRuleException(
-                    "Invalid freight slab configuration."
-                )
+            for maximum_weight, charge in sorted_slabs:
+                maximum_weight = Decimal(str(maximum_weight))
+                charge = Decimal(str(charge))
 
-            if weight <= maximum_weight:
-                return charge
+                if (
+                    not maximum_weight.is_finite()
+                    or not charge.is_finite()
+                    or maximum_weight <= previous_limit
+                    or charge < 0
+                ):
+                    raise BusinessRuleException(
+                        "Invalid freight slab configuration."
+                    )
+
+                previous_limit = maximum_weight
+
+                if weight <= maximum_weight:
+                    return charge
+
+        except (InvalidOperation, TypeError, ValueError):
+            raise BusinessRuleException(
+                "Invalid freight slab configuration."
+            )
 
         raise BusinessRuleException(
             "No freight slab is configured for this weight."
