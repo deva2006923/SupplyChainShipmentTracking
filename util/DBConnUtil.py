@@ -82,6 +82,7 @@ class DBConnUtil:
     @staticmethod
     def test_sql_connection():
         connection = None
+        cursor = None
 
         try:
             connection = DBConnUtil.get_sql_connection()
@@ -93,6 +94,9 @@ class DBConnUtil:
             return result[0]
 
         finally:
+            if cursor:
+                cursor.close()
+
             if connection:
                 connection.close()
 
@@ -112,3 +116,8 @@ class DBConnUtil:
         finally:
             if client:
                 client.close()
+
+
+if __name__ == "__main__":
+    print("SQL Database:", DBConnUtil.test_sql_connection())
+    print("MongoDB Collection:", DBConnUtil.test_mongo_connection())
