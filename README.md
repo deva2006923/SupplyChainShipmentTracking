@@ -195,16 +195,25 @@ The SQL script defines the following tables:
 
 ## Screenshots
 
-Add screenshots captured from the running application and database environment to a `screenshots/` folder, then embed them here before final submission. Recommended evidence:
+The following screenshots show the application menu, key operations and test execution.
 
-- Main console menu.
-- Successful customer or order creation.
-- Shipment scan/status operation.
-- Freight charge calculation.
-- Exception case operation.
-- Successful test run showing all tests passing.
-- SQL Server tables or shipment tracking view.
-- MongoDB activity log collection.
+### Main Menu
+![Main application menu](Screenshots/main%20menu.png)
+
+### Customer Creation
+![Customer creation](Screenshots/customer%20creation.png)
+
+### Shipment Tracking
+![Shipment tracking](Screenshots/shipment%20tracking.png)
+
+### Freight Calculation
+![Freight calculation](Screenshots/freight%20calculation.png)
+
+### Exception Management
+![Exception management](Screenshots/exception%20management.png)
+
+### Test Results
+![Unit test results](Screenshots/test%20result.png)
 
 ## Business Rules
 
